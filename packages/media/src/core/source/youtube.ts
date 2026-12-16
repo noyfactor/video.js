@@ -1,3 +1,5 @@
+import { parseStartTimeValue } from './start-time';
+
 /**
  * Parsed pieces of a YouTube source URL.
  *
@@ -65,33 +67,9 @@ export function parseYouTubeSource(src: string): ParsedYouTubeSource | null {
  * `t=2m51s`, `t=2m`, `t=1h30m15s`.
  */
 function parseStartTime(url: string): number | null {
-  const tValue = /[?&]t=([\dhms]+)/i.exec(url)?.[1]?.toLowerCase();
-  if (!tValue) return null;
+  const tValue = /[?&]t=([\dhms]+)/i.exec(url)?.[1];
 
-  let totalSeconds = 0;
-  let hasValue = false;
-  const hours = /(\d+)h/.exec(tValue)?.[1];
-
-  if (hours) {
-    totalSeconds += Number.parseInt(hours, 10) * 3600;
-    hasValue = true;
-  }
-
-  const minutes = /(\d+)m/.exec(tValue)?.[1];
-
-  if (minutes) {
-    totalSeconds += Number.parseInt(minutes, 10) * 60;
-    hasValue = true;
-  }
-
-  const seconds = /(\d+)s?$/.exec(tValue)?.[1];
-
-  if (seconds) {
-    totalSeconds += Number.parseInt(seconds, 10);
-    hasValue = true;
-  }
-
-  return hasValue ? totalSeconds : null;
+  return tValue ? parseStartTimeValue(tValue) : null;
 }
 
 const YOUTUBE_SHORTHAND_SRC = /^youtube\/(?:shorts\/)?([\w-]{11})$/;

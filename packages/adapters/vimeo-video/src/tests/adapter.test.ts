@@ -207,6 +207,13 @@ describe('buildVimeoIframeSrc', () => {
     expect(src).not.toContain('controls=0');
   });
 
+  it("starts the embed at a share link's #t= time", () => {
+    expect(buildVimeoIframeSrc('https://vimeo.com/76979871#t=1m30s')).toMatch(
+      /^https:\/\/player\.vimeo\.com\/video\/76979871\?[^#]*#t=90s$/
+    );
+    expect(buildVimeoIframeSrc('https://vimeo.com/76979871')).not.toContain('#');
+  });
+
   it('returns empty string for invalid src', () => {
     expect(buildVimeoIframeSrc('not-a-vimeo-url')).toBe('');
   });

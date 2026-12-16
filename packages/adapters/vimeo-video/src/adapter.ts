@@ -825,7 +825,12 @@ export function buildVimeoIframeSrc(src: string, props: Partial<VimeoAdapterProp
     return `${EMBED_EVENT_BASE}/${parsed.id}/embed${hashPath}?${serializeEmbedParams(params)}`;
   }
 
-  return `${EMBED_VIDEO_BASE}/${parsed.id}?${serializeEmbedParams(params)}`;
+  return `${EMBED_VIDEO_BASE}/${parsed.id}?${serializeEmbedParams(params)}${startTimeFragment(parsed.startTime)}`;
+}
+
+/** Vimeo's embed takes its start time from the URL fragment (`#t=`), not from a query parameter. */
+function startTimeFragment(startTime: number | null) {
+  return startTime ? `#t=${startTime}s` : '';
 }
 
 const EMBED_VIDEO_BASE = 'https://player.vimeo.com/video';
