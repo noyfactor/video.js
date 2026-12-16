@@ -1,5 +1,19 @@
 # Changelog
 
+## [10.10.0](https://github.com/videojs/video.js/compare/@videojs/media@10.9.0...@videojs/media@10.10.0) (2026-12-16)
+
+
+### Features
+
+* **vidyard-video:** add the Vidyard video provider ([#9856](https://github.com/videojs/video.js/issues/9856)) ([94ebc96](https://github.com/videojs/video.js/commit/94ebc96e1f35f9ee67212ff69628fcd0a9d5f1d1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @videojs/utils bumped to 10.10.0
+
 ## [10.9.0](https://github.com/videojs/video.js/compare/@videojs/media@10.8.0...@videojs/media@10.9.0) (2026-12-11)
 
 
