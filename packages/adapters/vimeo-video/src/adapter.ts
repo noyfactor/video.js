@@ -15,6 +15,9 @@ import { deepEqual } from '@videojs/utils/object';
 import { isNull, isString, isUndefined } from '@videojs/utils/predicate';
 import VimeoPlayer, { type LoadVideoOptions, type VimeoEmbedParameters, type VimeoUrl } from '@vimeo/player';
 
+// The errors Vimeo names for a video that can't be played in this embed.
+const VIMEO_SOURCE_ERRORS = new Set(['NotFoundError', 'PrivacyError', 'PasswordError']);
+
 export { type ParsedVimeoSource, parseVimeoSource, parseVimeoVideoId } from '@videojs/media';
 
 export type { default as VimeoPlayerApi } from '@vimeo/player';
@@ -248,8 +251,10 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
       return;
     }
 
-    // Vimeo dispatches an `error` event separately on failure.
-    await this.#player.loadVideo(loadOptions).catch(() => {});
+    await this.#player.loadVideo(loadOptions).catch((reason: Error) => {
+      // A later load took over; its own outcome is the one to report.
+      if (load === this.#loadComplete) this.#fail(reason);
+    });
   }
 
   // Take over as the current load; settling the outgoing barrier releases its waiters.
@@ -294,8 +299,14 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
       return false;
     }
 
-    this.#bindPlayerEvents(this.#player);
-    this.#setupTextTracks(this.#player);
+    const player = this.#player;
+
+    // A player that never starts (a removed, private or embed-restricted video) fires no `error`; its `ready()` rejects.
+    player.ready().catch((reason: Error) => {
+      if (this.#player === player) this.#fail(reason);
+    });
+    this.#bindPlayerEvents(player);
+    this.#setupTextTracks(player);
     this.dispatchEvent(new Event('loadstart'));
     return true;
   }
@@ -741,19 +752,32 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
       emit('leavepictureinpicture');
     });
     on('error', ({ method, name, message }) => {
-      // A rejected method call also arrives here; its promise already carries the failure. A failed `loadVideo` is
-      // the exception: `load()` relies on this event to report it and settle the load.
-      if (method && method !== 'loadVideo') {
+      // A rejected method call also arrives here; its promise already carries the failure, and `load()` reports a
+      // rejected `loadVideo` itself.
+      if (method) {
         if (__DEV__) console.warn(`[vjs-vimeo] The Vimeo embed rejected ${method}(): ${name}: ${message}`);
 
         return;
       }
 
-      this.#error = { code: 1, message: 'Vimeo playback error' };
-      emit('error');
-      // Unblock callers awaiting load so play()/fullscreen/PiP don't hang.
-      this.#loadComplete.resolve();
+      this.#fail({ name, message });
     });
+  }
+
+  // Report a failure with Vimeo's own name and message, whether it came from the `error` event, `ready()` or `loadVideo()`.
+  #fail({ name, message }: { name?: string; message?: string }) {
+    const unplayable = !isUndefined(name) && VIMEO_SOURCE_ERRORS.has(name);
+    const error = new MediaError(
+      message || 'Vimeo playback error',
+      unplayable ? MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED : MediaError.MEDIA_ERR_CUSTOM,
+      true
+    );
+
+    error.data = { vimeoErrorName: name };
+    this.#error = error;
+    this.dispatchEvent(new Event('error'));
+    // Unblock callers awaiting load so play()/fullscreen/PiP don't hang.
+    this.#loadComplete.resolve();
   }
 
   #setupTextTracks(player: VimeoPlayer) {

@@ -31,6 +31,13 @@ vi.mock('@vimeo/player', () => {
     getVideoTitle = vi.fn(async () => 'Sample Video');
     getCurrentTime = vi.fn(async () => 0);
     getTextTracks = vi.fn(async () => [] as unknown[]);
+    failToStart: (reason: Error) => void = () => {};
+    ready = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          this.failToStart = reject;
+        })
+    );
     destroy = vi.fn(async () => {
       this.destroyed = true;
     });
@@ -118,8 +125,13 @@ async function attachAndLoad(media: VimeoAdapter): Promise<{ iframe: HTMLIFrameE
   return { iframe, player };
 }
 
+function vimeoError(name: string, message: string): Error {
+  return Object.assign(new Error(message), { name });
+}
+
 interface MockPlayerLike {
   emit(event: string, data?: unknown): void;
+  failToStart(reason: Error): void;
   getVideoTitle: ReturnType<typeof vi.fn>;
   unload: ReturnType<typeof vi.fn>;
   play: ReturnType<typeof vi.fn>;
@@ -863,21 +875,70 @@ describe('VimeoAdapter', () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
-  it('reports an error when a source change fails to load', async () => {
+  it("reports a source change that fails to load once, with Vimeo's reason", async () => {
     const media = new VimeoAdapter();
     const { player } = await attachAndLoad(media);
     const error = vi.fn();
 
     media.addEventListener('error', error);
+    player.loadVideo.mockRejectedValueOnce(vimeoError('PrivacyError', 'The video is private.'));
     media.src = '22439234';
     player.emit('error', { name: 'PrivacyError', message: 'The video is private.', method: 'loadVideo' });
 
-    expect(error).toHaveBeenCalledOnce();
-    expect(media.error).not.toBeNull();
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
     await media.play();
+    expect(error).toHaveBeenCalledOnce();
+    expect(media.error).toMatchObject({
+      code: 4,
+      fatal: true,
+      message: 'The video is private.',
+      data: { vimeoErrorName: 'PrivacyError' },
+    });
   });
 
-  it('reports a playback error', async () => {
+  it('reports only the outcome of the latest source change', async () => {
+    const media = new VimeoAdapter();
+    const { player } = await attachAndLoad(media);
+    const error = vi.fn();
+    let failFirst: (reason: Error) => void = () => {};
+
+    media.addEventListener('error', error);
+    player.loadVideo.mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          failFirst = reject;
+        })
+    );
+    media.src = '22439234';
+    await vi.waitFor(() => expect(player.loadVideo).toHaveBeenCalledOnce());
+    media.src = '12345';
+    await vi.waitFor(() => expect(player.loadVideo).toHaveBeenCalledTimes(2));
+    failFirst(vimeoError('NotFoundError', 'The video was not found.'));
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(error).not.toHaveBeenCalled();
+    expect(media.error).toBeNull();
+  });
+
+  it("reports a media error with Vimeo's reason when the player fails to start", async () => {
+    const media = new VimeoAdapter();
+    const error = vi.fn();
+
+    media.addEventListener('error', error);
+    media.src = '76979871';
+    media.attach(createIframe());
+    (media.engine as unknown as MockPlayerLike).failToStart(vimeoError('NotFoundError', 'The video was not found.'));
+
+    await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+    await media.play();
+    expect(media.error).toMatchObject({
+      code: 4,
+      message: 'The video was not found.',
+      data: { vimeoErrorName: 'NotFoundError' },
+    });
+  });
+
+  it("reports a playback error with Vimeo's reason", async () => {
     const media = new VimeoAdapter();
     const { player } = await attachAndLoad(media);
     const error = vi.fn();
@@ -886,7 +947,12 @@ describe('VimeoAdapter', () => {
     player.emit('error', { name: 'Error', message: 'Playback failed.' });
 
     expect(error).toHaveBeenCalledOnce();
-    expect(media.error).not.toBeNull();
+    expect(media.error).toMatchObject({
+      code: 100,
+      fatal: true,
+      message: 'Playback failed.',
+      data: { vimeoErrorName: 'Error' },
+    });
   });
 
   it('settles a rejected seek at the time the embed reports', async () => {
