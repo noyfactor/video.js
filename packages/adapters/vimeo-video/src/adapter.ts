@@ -295,6 +295,7 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
     }
 
     this.#bindPlayerEvents(this.#player);
+    this.#watchReadiness(this.#player);
     this.#setupTextTracks(this.#player);
     this.dispatchEvent(new Event('loadstart'));
     return true;
@@ -654,6 +655,18 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
     }
 
     load.resolve();
+  }
+
+  // A Vimeo player that never starts (a private, deleted or embed-restricted video) fires no `error`; its `ready()`
+  // rejects instead.
+  #watchReadiness(player: VimeoPlayer) {
+    player.ready().catch(() => {
+      if (this.#player !== player) return;
+
+      this.#error = new MediaError('The Vimeo player failed to initialize.', MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+      this.dispatchEvent(new Event('error'));
+      this.#loadComplete.resolve();
+    });
   }
 
   #bindPlayerEvents(player: VimeoPlayer) {

@@ -31,6 +31,13 @@ vi.mock('@vimeo/player', () => {
     getVideoTitle = vi.fn(async () => 'Sample Video');
     getCurrentTime = vi.fn(async () => 0);
     getTextTracks = vi.fn(async () => [] as unknown[]);
+    failToStart: (reason: Error) => void = () => {};
+    ready = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          this.failToStart = reject;
+        })
+    );
     destroy = vi.fn(async () => {
       this.destroyed = true;
     });
@@ -120,6 +127,7 @@ async function attachAndLoad(media: VimeoAdapter): Promise<{ iframe: HTMLIFrameE
 
 interface MockPlayerLike {
   emit(event: string, data?: unknown): void;
+  failToStart(reason: Error): void;
   getVideoTitle: ReturnType<typeof vi.fn>;
   unload: ReturnType<typeof vi.fn>;
   play: ReturnType<typeof vi.fn>;
@@ -457,6 +465,18 @@ describe('VimeoAdapter', () => {
     // No embed means no `loaded` is ever coming; waiting on it would hang.
     await expect(media.play()).resolves.toBeUndefined();
     expect(media.engine).toBe(null);
+  });
+
+  it('reports a media error when the Vimeo player fails to initialize', async () => {
+    const media = new VimeoAdapter();
+    const error = vi.fn();
+
+    media.addEventListener('error', error);
+    media.src = '76979871';
+    media.attach(createIframe());
+    (media.engine as unknown as MockPlayerLike).failToStart(new Error('Private video'));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+    expect(media.error?.code).toBe(4);
   });
 
   it('reports an error instead of throwing for an iframe that is not a Vimeo embed', () => {
