@@ -459,6 +459,30 @@ describe('VimeoAdapter', () => {
     expect(media.engine).toBe(null);
   });
 
+  it('reports no media error for a setting Vimeo refuses, and one for a play it refuses for good', async () => {
+    const media = new VimeoAdapter();
+    const { player } = await attachAndLoad(media);
+    const error = vi.fn();
+
+    media.addEventListener('error', error);
+    player.emit('error', { name: 'TypeError', message: 'Speed is not available', method: 'setPlaybackRate' });
+    player.emit('error', { name: 'NotAllowedError', message: 'Autoplay was blocked', method: 'play' });
+    expect(media.error).toBeNull();
+    expect(error).not.toHaveBeenCalled();
+
+    player.emit('error', { name: 'PrivacyError', message: 'Private video', method: 'play' });
+    expect(media.error?.code).toBe(1);
+    expect(error).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a media error for a playback error that names no method', async () => {
+    const media = new VimeoAdapter();
+    const { player } = await attachAndLoad(media);
+
+    player.emit('error', { name: 'Error', message: 'Playback failed' });
+    expect(media.error?.code).toBe(1);
+  });
+
   it('reports an error instead of throwing for an iframe that is not a Vimeo embed', () => {
     const media = new VimeoAdapter();
     const error = vi.fn();

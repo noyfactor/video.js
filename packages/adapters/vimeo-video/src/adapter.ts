@@ -736,7 +736,12 @@ export class VimeoAdapter extends MediaPlayedRangesMixin(EventTarget) implements
       this.#isPictureInPicture = false;
       emit('leavepictureinpicture');
     });
-    on('error', () => {
+    on('error', (data?: { name?: string; method?: string }) => {
+      // A rejected API call fires `error` too, naming its method: a setting the video's owner disallows (speed on
+      // a basic account) is no media error. Only a play refused for good (a private or password-protected video) is.
+      const refusedPlay = data?.method === 'play' && (data.name === 'PrivacyError' || data.name === 'PasswordError');
+      if (typeof data?.method === 'string' && !refusedPlay) return;
+
       this.#error = { code: 1, message: 'Vimeo playback error' };
       emit('error');
       // Unblock callers awaiting load so play()/fullscreen/PiP don't hang.
